@@ -1,0 +1,9 @@
+{
+  "name": "@othrfund/sdk-go",
+  "private": true,
+  "scripts": {
+    "build": "go build ./...",
+    "typecheck": "go vet ./...",
+    "test": "go test ./..."
+  }
+}
