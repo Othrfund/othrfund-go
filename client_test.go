@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -405,7 +407,7 @@ func TestListQuery(t *testing.T) {
 
 func TestUpdateCanClearDescription(t *testing.T) {
 	b, _ := json.Marshal(&WebhookEndpointUpdateParams{ClearDescription: true, Status: WebhookEndpointStatusParamDisabled})
-	if string(b) != `{"status":"disabled","description":null}` {
+	if string(b) != `{"description":null,"status":"disabled"}` {
 		t.Fatalf("%s", b)
 	}
 	b, _ = json.Marshal(&WebhookEndpointUpdateParams{EventTypes: []EventTypeNameParam{EventTypeNameParamReferralCreated}})
@@ -537,5 +539,77 @@ func TestUploadBytesDependOnlyOnContent(t *testing.T) {
 		if r[i].header.Get("Content-Type") == r[0].header.Get("Content-Type") {
 			t.Fatalf("upload %d: another input kept the boundary", i)
 		}
+	}
+}
+
+func TestUpdateCanSubscribeToAllEventTypes(t *testing.T) {
+	b, _ := json.Marshal(&WebhookEndpointUpdateParams{AllEventTypes: true})
+	if string(b) != `{"event_types":[]}` {
+		t.Fatalf("%s", b)
+	}
+	b, _ = json.Marshal(&WebhookEndpointUpdateParams{AllEventTypes: true, ClearDescription: true, URL: "https://h.example"})
+	if string(b) != `{"description":null,"event_types":[],"url":"https://h.example"}` {
+		t.Fatalf("%s", b)
+	}
+}
+
+func TestIterStartsAtTheCallersCursor(t *testing.T) {
+	f := &fakeAPI{answers: []func(http.ResponseWriter, *http.Request){reply(200, `{"object":"list","data":[],"has_more":false,"next_cursor":null}`)}}
+	c, _ := newTestClient(t, f)
+	for _, err := range c.Events.Iter(context.Background(), &EventListParams{After: "c9"}) {
+		t.Fatal(err)
+	}
+	if q := f.snapshot()[0].query; q != "after=c9" {
+		t.Fatalf("query %q", q)
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(b []byte) (int, error) { clear(b); return len(b), nil }
+
+func TestUploadOverTheLimitFailsBeforeSending(t *testing.T) {
+	f := &fakeAPI{answers: []func(http.ResponseWriter, *http.Request){reply(201, `{}`)}}
+	c, _ := newTestClient(t, f)
+	_, err := c.Referrals.Documents.Upload(context.Background(), "ref_1", &ReferralDocumentUploadParams{
+		Category: DocumentCategoryOther, File: io.LimitReader(zeros{}, MaxUploadBytes+1), FileName: "big.pdf",
+	})
+	if err == nil || !strings.Contains(err.Error(), "20 MB") || len(f.snapshot()) != 0 {
+		t.Fatalf("err %v, %d requests", err, len(f.snapshot()))
+	}
+}
+
+func TestErrorIssuesNeverNil(t *testing.T) {
+	for _, body := range []string{`not json`, `{"error":{"type":"api_error","code":"internal","message":"m","param":null}}`} {
+		e := parseError(&http.Response{StatusCode: 500, Header: http.Header{}}, []byte(body))
+		if e.Issues == nil {
+			t.Fatalf("%s: Issues is nil", body)
+		}
+	}
+}
+
+func TestUploadFilenameEndingInBackslash(t *testing.T) {
+	body, contentType, err := multipartBody("accounting", `x\`, []byte("%PDF-"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(body, []byte(`filename="x\\"`)) {
+		t.Fatalf("backslash not escaped: %s", body)
+	}
+	_, params, _ := mime.ParseMediaType(contentType)
+	r := multipart.NewReader(bytes.NewReader(body), params["boundary"])
+	names := map[string]string{}
+	for {
+		p, err := r.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		names[p.FormName()] = p.FileName()
+	}
+	if _, ok := names["category"]; !ok || names["file"] != `x\` {
+		t.Fatalf("parts %v", names)
 	}
 }

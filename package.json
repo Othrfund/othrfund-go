@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "go build ./... && cd ../../conformance/runners/go && go build -o /dev/null .",
-    "typecheck": "go vet ./... && cd ../../conformance/runners/go && go vet ./... && test -z \"$(gofmt -l .)\"",
+    "typecheck": "go vet ./... && test -z \"$(gofmt -l .)\" && cd ../../conformance/runners/go && go vet ./... && test -z \"$(gofmt -l .)\"",
     "test": "go test ./..."
   }
 }

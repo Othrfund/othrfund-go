@@ -34,11 +34,11 @@ func do[T any](ctx context.Context, c *Client, method, path string, query url.Va
 	return out, nil
 }
 
-// iterate walks every page of a list, starting at the page list(after)
-// returns for after = "".
-func iterate[T any](list func(after string) (*List[T], error)) iter.Seq2[*T, error] {
+// iterate walks every page of a list, starting at the page list(start)
+// returns ("" is the first page).
+func iterate[T any](start string, list func(after string) (*List[T], error)) iter.Seq2[*T, error] {
 	return func(yield func(*T, error) bool) {
-		after := ""
+		after := start
 		for {
 			page, err := list(after)
 			if err != nil {
@@ -130,7 +130,7 @@ func (s *ReferralService) Iter(ctx context.Context, params *ReferralListParams, 
 	if params != nil {
 		p = *params
 	}
-	return iterate(func(after string) (*ReferralList, error) {
+	return iterate(p.After, func(after string) (*ReferralList, error) {
 		p.After = after
 		return s.List(ctx, &p, opts...)
 	})
@@ -140,6 +140,9 @@ func (s *ReferralService) Iter(ctx context.Context, params *ReferralListParams, 
 func (s *ReferralService) Withdraw(ctx context.Context, id string, opts ...RequestOption) (*Referral, error) {
 	return do[Referral](ctx, s.c, http.MethodPost, pathf("/referrals/%s/withdraw", id), nil, nil, opts)
 }
+
+// MaxUploadBytes is the largest document the API takes (20 MB).
+const MaxUploadBytes = 20 << 20
 
 // ReferralDocumentService is referrals.documents.*.
 type ReferralDocumentService struct{ c *Client }
@@ -151,9 +154,12 @@ func (s *ReferralDocumentService) Upload(ctx context.Context, id string, params 
 	if params == nil || params.File == nil {
 		return nil, errors.New("othrfund: upload needs a File")
 	}
-	file, err := io.ReadAll(params.File)
+	file, err := io.ReadAll(io.LimitReader(params.File, MaxUploadBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("othrfund: read upload: %w", err)
+	}
+	if len(file) > MaxUploadBytes {
+		return nil, fmt.Errorf("othrfund: upload is larger than the API's limit of %d bytes (20 MB)", MaxUploadBytes)
 	}
 	name := params.FileName
 	if name == "" {
@@ -255,7 +261,7 @@ func (s *EventService) Iter(ctx context.Context, params *EventListParams, opts .
 	if params != nil {
 		p = *params
 	}
-	return iterate(func(after string) (*EventList, error) {
+	return iterate(p.After, func(after string) (*EventList, error) {
 		p.After = after
 		return s.List(ctx, &p, opts...)
 	})
@@ -304,7 +310,7 @@ func (s *WebhookEndpointService) Iter(ctx context.Context, params *WebhookEndpoi
 	if params != nil {
 		p = *params
 	}
-	return iterate(func(after string) (*WebhookEndpointList, error) {
+	return iterate(p.After, func(after string) (*WebhookEndpointList, error) {
 		p.After = after
 		return s.List(ctx, &p, opts...)
 	})
@@ -395,7 +401,7 @@ func (s *WebhookDeliveryService) Iter(ctx context.Context, endpointID string, pa
 	if params != nil {
 		p = *params
 	}
-	return iterate(func(after string) (*WebhookDeliveryList, error) {
+	return iterate(p.After, func(after string) (*WebhookDeliveryList, error) {
 		p.After = after
 		return s.List(ctx, endpointID, &p, opts...)
 	})
@@ -454,7 +460,7 @@ func (s *LogService) Iter(ctx context.Context, params *LogListParams, opts ...Re
 	if params != nil {
 		p = *params
 	}
-	return iterate(func(after string) (*RequestLogList, error) {
+	return iterate(p.After, func(after string) (*RequestLogList, error) {
 		p.After = after
 		return s.List(ctx, &p, opts...)
 	})

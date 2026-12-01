@@ -265,26 +265,37 @@ type WebhookEndpointCreateParams struct {
 }
 
 // WebhookEndpointUpdateParams is the body of webhookEndpoints.update. Only
-// the fields that are set are sent; ClearDescription sends a null
-// description.
+// the fields that are set are sent. ClearDescription sends a null
+// description; AllEventTypes sends an empty event_types, which subscribes
+// the endpoint to every event type again.
 type WebhookEndpointUpdateParams struct {
 	URL              string                     `json:"url,omitempty"`
 	Description      string                     `json:"description,omitempty"`
 	ClearDescription bool                       `json:"-"`
 	EventTypes       []EventTypeNameParam       `json:"event_types,omitempty"`
+	AllEventTypes    bool                       `json:"-"`
 	Status           WebhookEndpointStatusParam `json:"status,omitempty"`
 }
 
-// MarshalJSON sends description null when ClearDescription is set.
+// MarshalJSON sends description null when ClearDescription is set and
+// event_types [] when AllEventTypes is set.
 func (p WebhookEndpointUpdateParams) MarshalJSON() ([]byte, error) {
 	type plain WebhookEndpointUpdateParams
-	if !p.ClearDescription {
-		return json.Marshal(plain(p))
+	b, err := json.Marshal(plain(p))
+	if err != nil || (!p.ClearDescription && !p.AllEventTypes) {
+		return b, err
 	}
-	return json.Marshal(struct {
-		plain
-		Description *string `json:"description"`
-	}{plain: plain(p)})
+	fields := map[string]json.RawMessage{}
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return nil, err
+	}
+	if p.ClearDescription {
+		fields["description"] = json.RawMessage("null")
+	}
+	if p.AllEventTypes {
+		fields["event_types"] = json.RawMessage("[]")
+	}
+	return json.Marshal(fields)
 }
 
 // WebhookEndpointRollSecretParams is the body of

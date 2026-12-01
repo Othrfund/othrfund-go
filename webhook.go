@@ -33,7 +33,8 @@ func (e *WebhookVerificationError) Error() string {
 // "<id>.<timestamp>.<payload>" with the secret and the timestamp is within
 // WebhookTolerance of now; other versions (v1a, v2) are ignored. Every
 // failure is a *WebhookVerificationError. header must use canonical keys:
-// the http.Header of a net/http request, or one filled with Set.
+// the http.Header of a net/http request, or one filled with Set. A map
+// literal with lowercase keys (http.Header{"webhook-id": …}) will not verify.
 func VerifyWebhook(payload []byte, header http.Header, secret string) (*Event, error) {
 	if err := verifyWebhookAt(payload, header, secret, time.Now()); err != nil {
 		return nil, err

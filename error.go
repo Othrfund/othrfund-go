@@ -51,21 +51,21 @@ func parseError(res *http.Response, body []byte) *Error {
 			RequestID string       `json:"request_id"`
 		} `json:"error"`
 	}
-	e := &Error{Status: res.StatusCode, Header: res.Header, RequestID: res.Header.Get("X-Request-Id")}
+	e := &Error{Status: res.StatusCode, Header: res.Header, RequestID: res.Header.Get("X-Request-Id"), Issues: []ErrorIssue{}}
 	if json.Unmarshal(body, &env) != nil || env.Error == nil {
 		e.Type, e.Message = "api_error", http.StatusText(res.StatusCode)
 		return e
 	}
 	v := env.Error
-	e.Type, e.Code, e.Message, e.Issues, e.DocURL = v.Type, v.Code, v.Message, v.Issues, v.DocURL
+	e.Type, e.Code, e.Message, e.DocURL = v.Type, v.Code, v.Message, v.DocURL
+	if v.Issues != nil {
+		e.Issues = v.Issues
+	}
 	if v.Param != nil {
 		e.Param = *v.Param
 	}
 	if v.RequestID != "" {
 		e.RequestID = v.RequestID
-	}
-	if e.Issues == nil {
-		e.Issues = []ErrorIssue{}
 	}
 	return e
 }
