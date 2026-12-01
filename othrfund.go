@@ -55,7 +55,9 @@ func WithBaseURL(url string) ClientOption {
 	return func(c *Client) { c.baseURL = url }
 }
 
-// WithHTTPClient sets the HTTP client (default: 60 s timeout per attempt).
+// WithHTTPClient sets the HTTP client (default: 60 s timeout per attempt,
+// no redirects). The client must not follow redirects: a followed redirect
+// turns a POST into a GET that still carries the API key.
 func WithHTTPClient(h *http.Client) ClientOption {
 	return func(c *Client) { c.httpClient = h }
 }
@@ -73,9 +75,13 @@ func New(apiKey string, opts ...ClientOption) *Client {
 		apiKey = os.Getenv("OTHRFUND_API_KEY")
 	}
 	c := &Client{
-		apiKey:     apiKey,
-		baseURL:    DefaultBaseURL,
-		httpClient: &http.Client{Timeout: 60 * time.Second},
+		apiKey:  apiKey,
+		baseURL: DefaultBaseURL,
+		// A 30x comes back as *Error (api_error), never followed or retried.
+		httpClient: &http.Client{
+			Timeout:       60 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 		maxRetries: DefaultMaxRetries,
 		sleep:      sleepContext,
 	}

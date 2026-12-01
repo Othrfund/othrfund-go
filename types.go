@@ -267,7 +267,8 @@ type WebhookEndpointCreateParams struct {
 // WebhookEndpointUpdateParams is the body of webhookEndpoints.update. Only
 // the fields that are set are sent. ClearDescription sends a null
 // description; AllEventTypes sends an empty event_types, which subscribes
-// the endpoint to every event type again.
+// the endpoint to every event type again. When both EventTypes and
+// AllEventTypes are set, AllEventTypes wins.
 type WebhookEndpointUpdateParams struct {
 	URL              string                     `json:"url,omitempty"`
 	Description      string                     `json:"description,omitempty"`

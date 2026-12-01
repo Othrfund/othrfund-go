@@ -613,3 +613,20 @@ func TestUploadFilenameEndingInBackslash(t *testing.T) {
 		t.Fatalf("parts %v", names)
 	}
 }
+
+func TestRedirectIsAnErrorNotFollowed(t *testing.T) {
+	f := &fakeAPI{answers: []func(http.ResponseWriter, *http.Request){
+		reply(302, "", "Location", "/v1/elsewhere"), reply(200, referralJSON),
+	}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	c := New("of_test_key", WithBaseURL(srv.URL+"/v1"))
+	ref, err := c.Referrals.Create(context.Background(), createParams)
+	var e *Error
+	if !errors.As(err, &e) || e.Status != 302 || e.Type != "api_error" || ref != nil {
+		t.Fatalf("ref %+v err %v", ref, err)
+	}
+	if r := f.snapshot(); len(r) != 1 || r[0].method != "POST" {
+		t.Fatalf("%d requests reached the server", len(r))
+	}
+}
