@@ -2,8 +2,8 @@
   "name": "@othrfund/sdk-go",
   "private": true,
   "scripts": {
-    "build": "go build ./...",
-    "typecheck": "go vet ./...",
+    "build": "go build ./... && cd ../../conformance/runners/go && go build -o /dev/null .",
+    "typecheck": "go vet ./... && cd ../../conformance/runners/go && go vet ./... && test -z \"$(gofmt -l .)\"",
     "test": "go test ./..."
   }
 }
