@@ -316,7 +316,7 @@ func TestErrorWithoutEnvelope(t *testing.T) {
 	c, _ := newTestClient(t, f)
 	_, err := c.Referrals.Get(context.Background(), "ref_1")
 	var e *Error
-	if !errors.As(err, &e) || e.Status != 404 || e.Type != "api_error" || e.RequestID != "req_x" {
+	if !errors.As(err, &e) || e.Status != 404 || e.Type != "api_error" || e.Code != "unexpected_response" || e.RequestID != "req_x" {
 		t.Fatalf("err %+v", err)
 	}
 }
@@ -623,7 +623,7 @@ func TestRedirectIsAnErrorNotFollowed(t *testing.T) {
 	c := New("of_test_key", WithBaseURL(srv.URL+"/v1"))
 	ref, err := c.Referrals.Create(context.Background(), createParams)
 	var e *Error
-	if !errors.As(err, &e) || e.Status != 302 || e.Type != "api_error" || ref != nil {
+	if !errors.As(err, &e) || e.Status != 302 || e.Type != "api_error" || e.Code != "unexpected_response" || ref != nil {
 		t.Fatalf("ref %+v err %v", ref, err)
 	}
 	if r := f.snapshot(); len(r) != 1 || r[0].method != "POST" {

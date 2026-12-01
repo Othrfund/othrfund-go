@@ -53,7 +53,7 @@ func parseError(res *http.Response, body []byte) *Error {
 	}
 	e := &Error{Status: res.StatusCode, Header: res.Header, RequestID: res.Header.Get("X-Request-Id"), Issues: []ErrorIssue{}}
 	if json.Unmarshal(body, &env) != nil || env.Error == nil {
-		e.Type, e.Message = "api_error", http.StatusText(res.StatusCode)
+		e.Type, e.Code, e.Message = "api_error", "unexpected_response", http.StatusText(res.StatusCode)
 		return e
 	}
 	v := env.Error
