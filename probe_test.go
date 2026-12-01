@@ -247,7 +247,10 @@ func TestProbeContextCancelMidBackoff(t *testing.T) {
 	if n := len(f.snapshot()); n != 1 {
 		t.Fatalf("%d requests after cancel", n)
 	}
-	t.Logf("cancel mid-backoff after a 503 returns %T: %v (errors.Is Canceled: %v)", err, err, errors.Is(err, context.Canceled))
+	var lastAPI *Error
+	if !errors.Is(err, context.Canceled) || !errors.As(err, &lastAPI) || lastAPI.Status != 503 {
+		t.Fatalf("cancel mid-backoff after a 503: %v (Is Canceled %v, As *Error %v)", err, errors.Is(err, context.Canceled), lastAPI)
+	}
 
 	// Mid-backoff after a network error: the context error comes back.
 	f2 := answers(hangUp, reply(200, `{"object":"me"}`))
@@ -649,6 +652,52 @@ func TestProbeUnexpected2xxBody(t *testing.T) {
 		}
 		if n := len(f.snapshot()); n != 1 {
 			t.Fatalf("body %q: %d requests (a 2xx must not be retried)", body, n)
+		}
+	}
+}
+
+func TestProbeUploadBoundaryIsDeterministicAcrossCalls(t *testing.T) {
+	doc := `{"id":"doc_1","object":"referral_document"}`
+	f := answers(reply(201, doc))
+	c, _ := newTestClient(t, f)
+	up := func(cat DocumentCategory, name string, data []byte) {
+		t.Helper()
+		if _, err := c.Referrals.Documents.Upload(context.Background(), "ref_1", &ReferralDocumentUploadParams{
+			Category: cat, File: bytes.NewReader(data), FileName: name}, WithIdempotencyKey("same")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data := []byte("--othrfund-\r\nContent-Disposition: fake\r\n%PDF")
+	up(DocumentCategoryLegal, "a.pdf", data)
+	up(DocumentCategoryLegal, "a.pdf", data)
+	up(DocumentCategoryLegal, "b.pdf", data)
+	up(DocumentCategoryOther, "a.pdf", data)
+	up(DocumentCategoryLegal, "a.pdf", append(append([]byte{}, data...), 'x'))
+	up(DocumentCategoryLegal, `we"ird\r\nname.pdf`, data)
+	rs := f.snapshot()
+	ct := func(i int) string { return rs[i].header.Get("Content-Type") }
+	if ct(0) != ct(1) || !bytes.Equal(rs[0].body, rs[1].body) {
+		t.Fatal("two separate sends of the same upload differ")
+	}
+	if !strings.HasPrefix(ct(0), "multipart/form-data; boundary=othrfund-") || len(strings.TrimPrefix(ct(0), "multipart/form-data; boundary=othrfund-")) != 32 {
+		t.Fatalf("content type %q", ct(0))
+	}
+	seenCT := map[string]bool{}
+	for i := 1; i < 5; i++ {
+		if seenCT[ct(i)] {
+			t.Fatalf("send %d reuses a boundary of other content", i)
+		}
+		seenCT[ct(i)] = true
+	}
+	// Each body parses back to the right parts.
+	for i, r := range rs {
+		req, _ := http.NewRequest("POST", "/", bytes.NewReader(r.body))
+		req.Header.Set("Content-Type", r.header.Get("Content-Type"))
+		if err := req.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatalf("send %d: %v", i, err)
+		}
+		if req.FormValue("category") == "" || req.MultipartForm.File["file"] == nil {
+			t.Fatalf("send %d: parts %v", i, req.MultipartForm)
 		}
 	}
 }
