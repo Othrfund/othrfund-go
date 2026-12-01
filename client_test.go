@@ -454,3 +454,55 @@ func TestReferralEventData(t *testing.T) {
 		t.Fatalf("%+v %v", d, err)
 	}
 }
+
+func TestUnexpected2xxBodyIsAnAPIError(t *testing.T) {
+	for _, body := range []string{"", "<html>ok</html>", `{"id":`} {
+		f := &fakeAPI{answers: []func(http.ResponseWriter, *http.Request){reply(200, body, "X-Request-Id", "req_u")}}
+		c, _ := newTestClient(t, f)
+		_, err := c.Referrals.Get(context.Background(), "ref_1")
+		var e *Error
+		if !errors.As(err, &e) || e.Type != "api_error" || e.Code != "unexpected_response" || e.Status != 200 ||
+			e.RequestID != "req_u" || len(f.requests) != 1 {
+			t.Fatalf("body %q: err %v, %d requests", body, err, len(f.requests))
+		}
+	}
+}
+
+func TestBackoffIsEqualJitter(t *testing.T) {
+	for attempt := range 64 {
+		d := maxBackoff
+		if attempt < 5 {
+			d = initialBackoff << attempt
+		}
+		for range 200 {
+			if got := backoff(attempt); got < d/2 || got > d {
+				t.Fatalf("attempt %d: %v outside %v..%v", attempt, got, d/2, d)
+			}
+		}
+	}
+	if initialBackoff<<4 != maxBackoff {
+		t.Fatal("the 8 s cap is not 0.5 s << 4")
+	}
+}
+
+func TestPatchAndDeleteRetryLikeGet(t *testing.T) {
+	endpoint := `{"id":"we_1","object":"webhook_endpoint","url":"https://h.example"}`
+	deleted := `{"id":"we_1","object":"webhook_endpoint","deleted":true}`
+	for _, failure := range []func(http.ResponseWriter, *http.Request){
+		hangUp, apiError(503, "api_error", "unavailable"), apiError(429, "rate_limit_error", "rate_limited"),
+	} {
+		f := &fakeAPI{answers: []func(http.ResponseWriter, *http.Request){failure, reply(200, endpoint)}}
+		c, _ := newTestClient(t, f)
+		if _, err := c.WebhookEndpoints.Update(context.Background(), "we_1", &WebhookEndpointUpdateParams{URL: "https://h.example"}); err != nil || len(f.requests) != 2 {
+			t.Fatalf("PATCH: err %v, %d requests", err, len(f.requests))
+		}
+		if !bytes.Equal(f.requests[0].body, f.requests[1].body) || f.requests[0].method != "PATCH" {
+			t.Fatal("the PATCH retry sent other bytes")
+		}
+		f = &fakeAPI{answers: []func(http.ResponseWriter, *http.Request){failure, reply(200, deleted)}}
+		c, _ = newTestClient(t, f)
+		if got, err := c.WebhookEndpoints.Delete(context.Background(), "we_1"); err != nil || !got.Deleted || len(f.requests) != 2 {
+			t.Fatalf("DELETE: err %v, %d requests", err, len(f.requests))
+		}
+	}
+}

@@ -86,11 +86,16 @@ func (c *Client) call(ctx context.Context, r *request, out any, opts []RequestOp
 			continue
 		}
 		if res.StatusCode < 300 {
-			if out == nil || len(body) == 0 {
+			if out == nil {
 				return nil
 			}
-			if err := json.Unmarshal(body, out); err != nil {
-				return fmt.Errorf("othrfund: decode %s %s answer: %w", r.method, r.path, err)
+			if len(body) == 0 || json.Unmarshal(body, out) != nil {
+				return &Error{
+					Status: res.StatusCode, Type: "api_error", Code: "unexpected_response",
+					Message:   fmt.Sprintf("the %s %s answer is not the expected JSON", r.method, r.path),
+					Issues:    []ErrorIssue{},
+					RequestID: res.Header.Get("X-Request-Id"), Header: res.Header,
+				}
 			}
 			return nil
 		}
@@ -170,9 +175,13 @@ func wait(h http.Header, attempt int) time.Duration {
 	return backoff(attempt)
 }
 
+// backoff is equal jitter: d/2 + random(0, d/2), d = 0.5 s × 2^attempt,
+// at most 8 s.
 func backoff(attempt int) time.Duration {
-	d := min(initialBackoff<<attempt, maxBackoff)
-	// Jitter: between half and all of d.
+	d := maxBackoff
+	if attempt < 5 { // 0.5 s << 4 = 8 s; a larger shift only overflows
+		d = min(initialBackoff<<max(attempt, 0), maxBackoff)
+	}
 	return d/2 + time.Duration(rand.Int64N(int64(d/2)+1))
 }
 
