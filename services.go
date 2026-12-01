@@ -3,6 +3,8 @@ package othrfund
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -149,34 +151,58 @@ func (s *ReferralDocumentService) Upload(ctx context.Context, id string, params 
 	if params == nil || params.File == nil {
 		return nil, errors.New("othrfund: upload needs a File")
 	}
-	var buf bytes.Buffer
-	w := multipart.NewWriter(&buf)
-	if err := w.WriteField("category", string(params.Category)); err != nil {
-		return nil, err
+	file, err := io.ReadAll(params.File)
+	if err != nil {
+		return nil, fmt.Errorf("othrfund: read upload: %w", err)
 	}
 	name := params.FileName
 	if name == "" {
 		name = "document"
 	}
-	part, err := w.CreateFormFile("file", name)
+	body, contentType, err := multipartBody(string(params.Category), name, file)
 	if err != nil {
-		return nil, err
-	}
-	if _, err := io.Copy(part, params.File); err != nil {
-		return nil, fmt.Errorf("othrfund: read upload: %w", err)
-	}
-	if err := w.Close(); err != nil {
 		return nil, err
 	}
 	r := &request{
 		method: http.MethodPost, path: pathf("/referrals/%s/documents", id),
-		body: buf.Bytes(), contentType: w.FormDataContentType(), idempotent: true,
+		body: body, contentType: contentType, idempotent: true,
 	}
 	out := new(ReferralDocument)
 	if err := s.c.call(ctx, r, out, opts); err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// multipartBody encodes an upload. The boundary comes from the content
+// ("othrfund-" + 32 hex of its SHA-256), so the same upload sent twice with
+// the same Idempotency-Key has the same bytes, as the API's request hash
+// requires.
+func multipartBody(category, filename string, file []byte) ([]byte, string, error) {
+	h := sha256.New()
+	for _, field := range []string{category, filename} {
+		h.Write([]byte(strconv.Itoa(len(field)) + ":" + field))
+	}
+	h.Write(file)
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	if err := w.SetBoundary("othrfund-" + hex.EncodeToString(h.Sum(nil))[:32]); err != nil {
+		return nil, "", err
+	}
+	if err := w.WriteField("category", category); err != nil {
+		return nil, "", err
+	}
+	part, err := w.CreateFormFile("file", filename)
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err := part.Write(file); err != nil {
+		return nil, "", err
+	}
+	if err := w.Close(); err != nil {
+		return nil, "", err
+	}
+	return buf.Bytes(), w.FormDataContentType(), nil
 }
 
 // SandboxService is sandbox.*.

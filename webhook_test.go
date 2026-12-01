@@ -57,6 +57,8 @@ func TestVerifyWebhookStandardVectors(t *testing.T) {
 		{"only a v2 signature is invalid", "v2," + strings.TrimPrefix(vectorSignature, "v1,"), vectorPayload, vectorSecret, vectorTime, false},
 		{"changed body is invalid", vectorSignature, vectorPayload + " ", vectorSecret, vectorTime, false},
 		{"other secret is invalid", vectorSignature, vectorPayload, "whsec_" + base64.StdEncoding.EncodeToString([]byte("another secret")), vectorTime, false},
+		{"empty secret", vectorSignature, vectorPayload, "", vectorTime, false},
+		{"empty whsec_ secret", vectorSignature, vectorPayload, "whsec_", vectorTime, false},
 		{"secret that is not base64", vectorSignature, vectorPayload, "whsec_not base64!", vectorTime, false},
 	}
 	for _, c := range cases {

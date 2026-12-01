@@ -80,8 +80,8 @@ func (c *Client) call(ctx context.Context, r *request, out any, opts []RequestOp
 			if ctx.Err() != nil || !safe || attempt >= c.maxRetries {
 				return err
 			}
-			if err := c.sleep(ctx, backoff(attempt)); err != nil {
-				return err
+			if serr := c.sleep(ctx, backoff(attempt)); serr != nil {
+				return fmt.Errorf("%w (after %w)", serr, err)
 			}
 			continue
 		}
@@ -106,8 +106,10 @@ func (c *Client) call(ctx context.Context, r *request, out any, opts []RequestOp
 		if attempt >= c.maxRetries || !retryable(apiErr, safe) || inProgress > maxInProgressRetries {
 			return apiErr
 		}
+		// Cancelled while waiting: the error is both the context's and the
+		// last answer's (errors.Is and errors.As both work).
 		if err := c.sleep(ctx, wait(res.Header, attempt)); err != nil {
-			return apiErr
+			return fmt.Errorf("%w (after %w)", err, apiErr)
 		}
 	}
 }
